@@ -1,332 +1,253 @@
-import { ink, makeArenaBackdrop, paintArena, paintShip, fillPath, ring, strokePath } from './arena-art.js';
-import { ARENA_HEIGHT, ARENA_WIDTH, CHAIN_FRAMES, DASH_COOLDOWN, WAVE_NAMES, WEAPON_DURATION } from './simulation.js';
+import { fillPath, makeArenaBackdrop, paintArena, strokePath } from './arena-art.js';
+import { ARENA_HEIGHT, ARENA_WIDTH, CHAIN_FRAMES, LOADOUTS, OVERDRIVE_FRAMES, WAVE_NAMES } from './simulation.js';
+import { digits, display, HEIGHT, label, line, meter, MONO, PALETTE as p, plate, star, WEAPON_COLOR, WIDTH, word } from './display.js';
+import { paintCombatReport, paintLoadoutSelect } from './screens.js';
+import { paintUpgradeDraft } from './draft.js';
 
-export const WIDTH = 1120;
-export const HEIGHT = 480;
-export const FIELD = { x: 240, y: 64, w: ARENA_WIDTH, h: ARENA_HEIGHT };
-export const START = { x: 275, y: 330, w: 180, h: 42 };
-export const RESTART = { x: 473, y: 309, w: 174, h: 43 };
-
-const UI = {
-  navy: '#0a1120',
-  rule: '#2b4055',
-  panel: '#101d2e',
-  light: '#aabdd0',
-  subdued: '#849cae',
-};
-const MONO = 'monospace';
-const SANS = 'Arial, sans-serif';
-
-function text(ctx, value, x, y, { size = 14, color = ink.white, font = SANS, weight = 600, align = 'left' } = {}) {
-  ctx.font = `${weight} ${size}px ${font}`;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = color;
-  ctx.fillText(value, x, y);
-}
-
-function label(ctx, value, x, y, color = UI.light) {
-  text(ctx, value, x, y, { size: 11, color, font: MONO, weight: 700 });
-}
-
-function scoreText(score) {
-  return String(score).padStart(6, '0');
-}
+export const FIELD = { x: 191, y: 57, w: 738, h: 384 };
+const PHASE_COLORS = [p.violet, p.pink, p.orange];
+const ROMAN_PHASE = ['I', 'II', 'III'];
 
 function waveName(wave) {
   return WAVE_NAMES[(wave - 1) % WAVE_NAMES.length];
 }
 
-function wideText(ctx, value, x, y, size, color, compression = 0.9) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(compression, 1);
-  text(ctx, value, 0, 0, { size, color, font: '"Arial Black", Arial, sans-serif', weight: 900 });
-  ctx.restore();
-}
+function paintScoreboard(ctx, state, best, boss) {
+  star(ctx, 30, 21, 7, p.cyan);
+  label(ctx, 'NEON STAR', 45, 26, p.cyan, 'left', 16);
+  display(ctx, 'DEFENDER', 21, 48, { size: 23, lean: 0 });
 
-function rule(ctx, x1, x2, y, color = UI.rule) {
-  strokePath(ctx, [[x1, y + 0.5], [x2, y + 0.5]], color);
-}
+  label(ctx, 'SCORE', 191, 18, p.cyan, 'left', 12);
+  word(ctx, digits(state.score, 6), 189, 48, { size: 34, font: MONO, weight: 900 });
+  strokePath(ctx, [[360.5, 10], [360.5, 47]], '#394962');
 
-function northStar(ctx, x, y, scale, color) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(scale, scale);
-  fillPath(ctx, [[0, -15], [3, -4], [12, 0], [3, 4], [0, 15], [-3, 4], [-12, 0], [-3, -4]], color);
-  ctx.restore();
-}
+  label(ctx, 'BEST', 380, 18);
+  word(ctx, digits(best, 6), 380, 44, { size: 23, font: MONO, color: p.dim });
+  strokePath(ctx, [[512.5, 10], [512.5, 47]], '#394962');
 
-function paintBrand(ctx) {
-  ctx.fillStyle = ink.ice;
-  ctx.fillRect(24, 22, 3, 25);
-  northStar(ctx, 42, 29, 0.58, ink.ice);
-  label(ctx, 'ORBITAL ARCADE', 55, 34, ink.ice);
-  label(ctx, 'FLIGHT DECK', 55, 48, UI.subdued);
-  wideText(ctx, 'NEON', 22, 106, 49, ink.white, 0.95);
-  wideText(ctx, 'STAR', 22, 151, 49, ink.white, 0.95);
-  ctx.fillStyle = ink.ice;
-  ctx.fillRect(24, 163, 147, 25);
-  text(ctx, 'D E F E N D E R', 34, 181, { size: 13, color: UI.navy, weight: 900 });
-  northStar(ctx, 185, 176, 0.47, ink.ice);
-  rule(ctx, 24, 211, 204);
-}
+  label(ctx, 'WAVE', 534, 18, p.cyan, 'left', 12);
+  word(ctx, digits(state.wave), 532, 48, { size: 34, font: MONO, weight: 900 });
+  label(ctx, boss ? 'BOSS WAVE' : waveName(state.wave), 590, 29, p.dim, 'left', 13);
+  if (!boss && state.formation && state.formation !== waveName(state.wave)) {
+    label(ctx, state.formation, 590, 47, p.violet);
+  }
 
-function paintHeader(ctx, state, best) {
-  label(ctx, 'SCORE', 240, 25, ink.ice);
-  text(ctx, scoreText(state.score), 239, 52, { size: 30, font: MONO, weight: 800 });
-  strokePath(ctx, [[393.5, 20], [393.5, 51]], UI.rule);
-  label(ctx, 'BEST', 413, 25);
-  text(ctx, scoreText(best), 413, 48, { size: 19, color: UI.light, font: MONO, weight: 700 });
-  strokePath(ctx, [[551.5, 20], [551.5, 51]], UI.rule);
-  label(ctx, 'WAVE', 572, 25, ink.ice);
-  text(ctx, String(state.wave || 1).padStart(2, '0'), 571, 52, { size: 30, font: MONO, weight: 800 });
-  label(ctx, waveName(state.wave), 620, 47, UI.light);
-  strokePath(ctx, [[883.5, 20], [883.5, 51]], UI.rule);
-  label(ctx, 'LIVES', 908, 25, ink.ice);
-  text(ctx, String(state.lives).padStart(2, '0'), 908, 48, { size: 21, font: MONO, weight: 800 });
+  label(ctx, 'LIVES', 948, 18, p.cyan, 'left', 12);
+  word(ctx, digits(state.lives), 946, 48, { size: 31, font: MONO, weight: 900 });
   for (let i = 0; i < 3; i++) {
-    const x = 967 + i * 35;
-    const alive = i < state.lives;
-    const icon = [[x, 28], [x + 9, 45], [x, 42], [x - 9, 45]];
-    fillPath(ctx, icon, alive ? '#58eee9' : '#182638');
-    strokePath(ctx, icon, alive ? '#d4ffff' : '#426278', 1, true);
+    const x = 1011 + i * 34;
+    const live = i < state.lives;
+    const ship = [[x, 23], [x + 10, 44], [x, 40], [x - 10, 44]];
+    fillPath(ctx, ship, live ? '#27cfcb' : '#172437');
+    strokePath(ctx, ship, live ? '#cefffc' : '#4c647e', 1.2, true);
   }
 }
 
-function paintMeter(ctx, x, y, count, filled, color, total = 187) {
-  const gap = 3;
-  const width = (total - (count - 1) * gap) / count;
-  for (let i = 0; i < count; i++) {
-    const amount = Math.max(0, Math.min(1, filled * count - i));
-    ctx.fillStyle = '#27364a';
-    ctx.fillRect(x + i * (width + gap), y, width, 6);
-    if (amount > 0) {
-      ctx.fillStyle = color;
-      ctx.fillRect(x + i * (width + gap), y, width * amount, 6);
-    }
+function paintPhaseDrive(ctx, state) {
+  const x = 21;
+  const width = 151;
+  const right = x + width;
+  const ready = state.phase >= 1;
+  label(ctx, 'PHASE DRIVE', x, 77, p.cyan, 'left', 12);
+  display(ctx, 'NOVA', x, 107, { size: 31, color: ready ? p.solar : p.white, lean: 0 });
+  label(ctx, ready ? '[ E ]' : Math.round(state.phase * 100) + '%', right, 105, ready ? p.solar : p.cyan, 'right', 14);
+  meter(ctx, x, 118, width, 8, 11, state.phase, ready ? p.solar : p.cyan);
+  word(ctx, 'Dash through fire', x, 144, { color: p.dim, size: 13 });
+  line(ctx, x, right, 154);
+
+  const overdrive = state.overdrive > 0;
+  const grazeColor = overdrive ? p.solar : p.violet;
+  label(ctx, 'GRAZE OVERDRIVE', x, 175, grazeColor, 'left', 12);
+  meter(ctx, x, 185, width, 8, 9, overdrive ? state.overdrive / OVERDRIVE_FRAMES : state.grazeCharge, grazeColor);
+  label(ctx, overdrive ? 'ACTIVE' : 'NEAR MISSES', x, 211, grazeColor);
+  label(ctx, digits(state.grazes ?? 0), right, 211, p.white, 'right', 13);
+  line(ctx, x, right, 224);
+
+  label(ctx, 'DASH', x, 244, p.solar, 'left', 12);
+  label(ctx, state.dashCooldown > 0 ? 'CHARGING' : 'READY', right, 244, p.dim, 'right', 11);
+  meter(ctx, x, 256, width, 6, 10, 1 - state.dashCooldown / state.dashMax, p.solar);
+
+  label(ctx, 'SALVAGE', x, 287, p.dim, 'left', 12);
+  pickupMark(ctx, x + 9, 305, p.solar, false);
+  word(ctx, 'Weapon evolution', x + 24, 310, { size: 13 });
+  pickupMark(ctx, x + 9, 328, p.cyan, true);
+  word(ctx, 'Shield cell', x + 24, 333, { size: 13 });
+  line(ctx, x, right, 349);
+
+  const loadout = LOADOUTS.find(item => item.id === state.loadout);
+  label(ctx, 'SECONDARY [Q]', x, 373, p.cyan);
+  word(ctx, loadout.secondary.replace(/^Q \/ /, ''), x, 394, { size: 15 });
+  const secondaryState = state.secondaryCooldown > 0 ? 'RECHARGING' :
+    state.hull === 'AEGIS' && state.shield === 2 ? 'GUARD FULL' : 'READY';
+  label(ctx, secondaryState, x, 416, secondaryState === 'READY' ? p.cyan : p.dim);
+  meter(ctx, x + 82, 411, width - 82, 5, 7, 1 - state.secondaryCooldown / state.secondaryMax, p.cyan);
+}
+
+function pickupMark(ctx, x, y, color, shield) {
+  const icon = shield
+    ? [[x - 7, y - 7], [x + 7, y - 7], [x + 7, y + 2], [x, y + 8], [x - 7, y + 2]]
+    : [[x, y - 7], [x + 7, y], [x, y + 7], [x - 7, y]];
+  fillPath(ctx, icon, color + '22');
+  strokePath(ctx, icon, color, 1.5, true);
+  if (shield) {
+    strokePath(ctx, [[x - 3, y], [x + 3, y]], color, 1.2);
+    strokePath(ctx, [[x, y - 3], [x, y + 3]], color, 1.2);
   }
 }
 
-function paintPhasePanel(ctx, state) {
-  label(ctx, 'PHASE DRIVE', 24, 226, ink.gold);
-  text(ctx, 'Cut through fire.', 24, 253, { size: 21, weight: 800 });
-  text(ctx, 'Dash into hostile bolts', 24, 275, { size: 14, color: UI.light });
-  text(ctx, 'to charge your Nova.', 24, 293, { size: 14, color: UI.light });
-  label(ctx, 'NOVA CHARGE', 24, 326, ink.ice);
-  const phase = Math.min(1, Math.max(0, state.phase));
-  text(ctx, phase >= 1 ? 'E / FIRE' : Math.round(phase * 100) + '%', 211, 326, {
-    size: 12, color: phase >= 1 ? ink.gold : ink.ice, font: MONO, weight: 700, align: 'right',
-  });
-  paintMeter(ctx, 24, 337, 12, phase, phase >= 1 ? ink.gold : ink.ice);
-  label(ctx, 'DASH DRIVE', 24, 372, ink.gold);
-  text(ctx, state.dashCooldown > 0 ? 'CHARGING' : 'READY', 211, 372, {
-    size: 11, color: ink.gold, font: MONO, align: 'right',
-  });
-  paintMeter(ctx, 24, 383, 12, 1 - state.dashCooldown / DASH_COOLDOWN, ink.gold);
+function paintArmory(ctx, state) {
+  const x = 949;
+  const width = 150;
+  const color = WEAPON_COLOR[state.weapon] ?? p.cyan;
+  const level = state.evolutionTier ?? 0;
+  label(ctx, 'ARMORY', x, 77, p.dim, 'left', 12);
+  display(ctx, state.weapon, x, 112, { size: 31, color, lean: 0 });
+  label(ctx, 'EVOLUTION', x, 136, p.dim);
+  label(ctx, digits(level) + ' / 03', x + width, 136, color, 'right');
+  meter(ctx, x, 145, width, 7, 3, level / 3, color);
+
+  label(ctx, 'SHIELD', x, 184, p.cyan, 'left', 12);
+  label(ctx, (state.shield ?? 0) + ' / 2', x + width, 184, p.dim, 'right');
+  for (let i = 0; i < 2; i++) pickupMark(ctx, x + 8 + 25 * i, 201, i < state.shield ? p.cyan : '#526883', true);
+  line(ctx, x, x + width, 220);
+
+  const mult = state.multiplier ?? 1;
+  const heat = mult >= 5;
+  const comboColor = heat ? p.solar : p.cyan;
+  const combo = { x: x - 1, y: 235, w: width + 2, h: 121 };
+  plate(ctx, combo, heat ? '#392820' : '#121e30', heat ? '#ac7442' : '#3b536f');
+  label(ctx, 'COMBO', x + 10, 255, comboColor, 'left', 13);
+  display(ctx, '×' + mult, x + 7, 307, { size: 57, color: comboColor, squeeze: .96 });
+  label(ctx, String(state.chain ?? 0) + ' LINKS', x + width - 9, 313, p.white, 'right', 11);
+  meter(ctx, x + 9, 326, width - 18, 8, 10, state.chainTime / CHAIN_FRAMES, comboColor, '#392f36');
+  label(ctx, 'PEAK ×' + (state.maxMultiplier ?? mult), x + 9, 347, p.dim);
+  label(ctx, 'NOVAS FIRED', x, 384, p.dim);
+  word(ctx, digits(state.novas ?? 0), x + width, 387, { font: MONO, size: 18, color: p.cyan, align: 'right' });
 }
 
-function paintCombatPanel(ctx, state) {
-  const x = 907;
-  const weapon = state.weapon || 'PULSE';
-  const boosted = weapon !== 'PULSE';
-  const weaponColor = weapon === 'LANCE' ? ink.violet : boosted ? ink.gold : ink.ice;
-  label(ctx, 'ARMORY', x, 84, UI.light);
-  text(ctx, weapon, x, 117, { size: 30, color: weaponColor, weight: 900 });
-  text(ctx, { PULSE: 'Standard fire', SPREAD: 'Three-way fire', LANCE: 'Piercing fire' }[weapon], x, 137, {
-    size: 14, color: UI.light,
-  });
-  paintMeter(ctx, x, 150, 10, boosted ? state.weaponTime / WEAPON_DURATION : 1, weaponColor, 188);
-  rule(ctx, x, 1096, 177);
-  label(ctx, 'COMBO', x, 198, UI.light);
-  text(ctx, '×' + (state.multiplier ?? 1), x, 239, { size: 37, font: MONO, color: ink.gold, weight: 800 });
-  const chain = state.chain ?? 0;
-  text(ctx, chain + (chain === 1 ? ' link' : ' links'), x + 77, 233, { size: 14, color: UI.light });
-  text(ctx, 'Chain cuts and takedowns.', x, 260, { size: 14, color: UI.light });
-  paintMeter(ctx, x, 268, 10, state.chainTime / CHAIN_FRAMES, ink.gold, 188);
-  rule(ctx, x, 1096, 281);
-
-  const boss = state.enemies.find((enemy) => enemy.type === 'warden');
-  if (boss) {
-    label(ctx, 'WARDEN / HULL', x, 304, ink.pink);
-    paintMeter(ctx, x, 315, 10, boss.hp / boss.maxHp, ink.pink, 188);
-  } else {
-    label(ctx, 'TAKEDOWNS', x, 304);
-    text(ctx, String(state.kills ?? 0).padStart(2, '0'), x + 188, 305, {
-      size: 14, font: MONO, color: ink.white, align: 'right',
-    });
-  }
-  rule(ctx, x, 1096, 336);
-  label(ctx, 'SIGNALS', x, 359);
-  strokePath(ctx, [[x + 6, 371], [x + 12, 377], [x + 6, 383], [x, 377]], ink.gold, 1.5, true);
-  text(ctx, 'Weapon pickup', x + 20, 382, { size: 13, color: UI.light });
-  ring(ctx, x + 6, 401, 4.5, ink.coral, 2);
-  text(ctx, 'Hostile fire', x + 20, 405, { size: 13, color: UI.light });
+function keyHint(ctx, x, key, description, color = p.cyan) {
+  const y = 453;
+  const width = 12 + key.length * 7;
+  ctx.fillStyle = '#19253a';
+  ctx.fillRect(x, y, width, 18);
+  ctx.strokeStyle = '#344c68';
+  ctx.strokeRect(x + .5, y + .5, width - 1, 17);
+  label(ctx, key, x + width / 2, y + 13, color, 'center', 10);
+  word(ctx, description, x + width + 7, y + 13, { size: 12, color: p.dim });
 }
 
-function keyHint(ctx, x, key, description, color = ink.ice) {
-  const y = 444;
-  const width = 14 + key.length * 7;
-  ctx.fillStyle = UI.panel;
-  ctx.fillRect(x, y, width, 21);
-  ctx.strokeStyle = UI.rule;
-  ctx.strokeRect(x + 0.5, y + 0.5, width - 1, 20);
-  text(ctx, key, x + width / 2, y + 14, { size: 10, color, font: MONO, weight: 800, align: 'center' });
-  text(ctx, description, x + width + 6, y + 15, { size: 12, color: UI.light });
+function paintControls(ctx, muted) {
+  ctx.fillStyle = '#0b1020';
+  ctx.fillRect(0, 447, WIDTH, 33);
+  line(ctx, 20, 1100, 446, '#42617a');
+  keyHint(ctx, 21, 'WASD / ↑↓←→', 'Move');
+  keyHint(ctx, 186, 'MOUSE', 'Aim');
+  keyHint(ctx, 291, 'LMB / SPACE', 'Fire');
+  keyHint(ctx, 451, 'SHIFT / RMB', 'Phase dash', p.solar);
+  keyHint(ctx, 641, 'E', 'Nova', p.solar);
+  keyHint(ctx, 724, 'Q', 'Secondary');
+  keyHint(ctx, 845, 'P', 'Pause');
+  keyHint(ctx, 946, 'M', muted ? 'Sound off' : 'Sound on');
 }
 
-function paintFooter(ctx, muted) {
-  rule(ctx, 24, 1096, 429);
-  keyHint(ctx, 24, 'WASD / ↑↓←→', 'Move');
-  keyHint(ctx, 182, 'MOUSE', 'Aim');
-  keyHint(ctx, 292, 'LMB / SPACE', 'Fire');
-  keyHint(ctx, 450, 'SHIFT / RMB', 'Dash', ink.gold);
-  keyHint(ctx, 611, 'E', 'Nova', ink.gold);
-  keyHint(ctx, 698, 'P', 'Pause');
-  keyHint(ctx, 795, 'M', muted ? 'Sound off' : 'Sound on');
-  label(ctx, 'N.S.D.  /  FLIGHT SYSTEM', 924, 459, UI.subdued);
-}
-
-function paintFrame(ctx) {
+function paintArenaFrame(ctx, state) {
   const { x, y, w, h } = FIELD;
-  ctx.strokeStyle = '#3d6884';
-  ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+  ctx.strokeStyle = '#4d7192';
+  ctx.strokeRect(x - .5, y - .5, w + 1, h + 1);
+  const accent = state.multiplier >= 5 ? p.solar : p.cyan;
   for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + w, y, -1, 1], [x + w, y + h, -1, -1], [x, y + h, 1, -1]]) {
-    strokePath(ctx, [[cx + 21 * sx, cy], [cx, cy], [cx, cy + 15 * sy]], '#78dfe7', 2);
+    strokePath(ctx, [[cx + 26 * sx, cy], [cx, cy], [cx, cy + 16 * sy]], accent, 2);
   }
 }
 
-function paintButton(ctx, area, caption) {
-  const { x, y, w, h } = area;
-  fillPath(ctx, [[x, y], [x + w - 9, y], [x + w, y + 9], [x + w, y + h], [x, y + h]], ink.ice);
-  text(ctx, caption, x + w / 2, y + 26, { size: 14, color: '#091825', weight: 900, align: 'center' });
+function paintBossHud(ctx, boss) {
+  const phase = Math.max(1, Math.min(3, boss.phase ?? 1));
+  const color = PHASE_COLORS[phase - 1];
+  const x = 674;
+  const y = 4;
+  const w = 255;
+  plate(ctx, { x, y, w, h: 50 }, '#201627', color + 'b3', 7);
+  star(ctx, x + 12, y + 12, 5, color);
+  display(ctx, boss.name ?? 'WARDEN IX', x + 22, y + 18, { size: 18, color: p.white, lean: 0 });
+  label(ctx, 'PHASE ' + ROMAN_PHASE[phase - 1] + ' / III', x + w - 9, y + 16, color, 'right', 11);
+  meter(ctx, x + 9, y + 23, w - 18, 8, 15, Math.max(0, boss.hp / boss.maxHp), color, '#442e42');
+  const attack = boss.phaseLock > 0 ? 'PHASE SHIFT / GUARD ARMOR' :
+    boss.attackTime > 0 ? boss.activeAttack : boss.attack;
+  label(ctx, attack ?? 'APPROACHING', x + 9, y + 43, color, 'left', 10);
+  label(ctx, Math.ceil(100 * boss.hp / boss.maxHp) + '% HULL', x + w - 9, y + 43, p.white, 'right', 10);
 }
 
-function paintTitle(ctx) {
-  const { x, y, w, h } = FIELD;
-  const cover = ctx.createLinearGradient(x, y, x + w, y);
-  cover.addColorStop(0, '#090f20');
-  cover.addColorStop(0.59, '#10182deb');
-  cover.addColorStop(1, '#14264bbb');
-  ctx.fillStyle = cover;
-  ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-
-  ctx.save();
-  ctx.translate(728, 222);
-  const flare = ctx.createRadialGradient(0, 0, 4, 0, 0, 115);
-  flare.addColorStop(0, '#55efe55e');
-  flare.addColorStop(1, '#38c8ee00');
-  ctx.fillStyle = flare;
-  ctx.fillRect(-115, -115, 230, 230);
-  for (let i = 0; i < 25; i++) {
-    const a = (i * 61 % 360) * Math.PI / 180;
-    const r = 45 + i * 2.6;
-    ctx.fillStyle = i % 3 ? '#4f80a5' : ink.gold;
-    ctx.fillRect(Math.cos(a) * r, Math.sin(a) * r, i % 4 ? 2 : 3, i % 4 ? 2 : 3);
-  }
-  ring(ctx, 0, 0, 91, '#53bdca67');
-  ring(ctx, 0, 0, 107, '#6ba5d05e');
-  ring(ctx, 0, 0, 109, '#54dacf', 2, -1.16, -0.37);
-  ring(ctx, 0, 0, 109, '#54dacf', 2, 2.02, 2.81);
-  ring(ctx, 0, 0, 71, '#367cab');
-  strokePath(ctx, [[-103, 53], [103, -53]], '#62ddd289', 1);
-  strokePath(ctx, [[-48, 88], [48, -88]], '#62ddd289', 1);
-  paintShip(ctx, 5, -1, -0.62, 2.65, 9, 3);
-  northStar(ctx, 55, -52, 0.76, '#e2ffff');
-  northStar(ctx, -55, 58, 0.44, '#e2ffff');
-  ctx.restore();
-
-  label(ctx, 'PILOT BRIEFING', 275, 111, ink.gold);
-  wideText(ctx, 'SHOOT.', 272, 167, 54, ink.white);
-  wideText(ctx, 'PHASE.', 272, 218, 54, ink.white);
-  wideText(ctx, 'SURVIVE.', 272, 269, 54, ink.ice);
-  text(ctx, 'Dash through incoming fire to charge your Nova.', 275, 298, {
-    size: 15, color: UI.light,
-  });
-  paintButton(ctx, START, 'LAUNCH  [ENTER]');
+function paintWaveRibbon(ctx, state) {
+  const caption = 'WAVE ' + digits(state.wave) + '  /  ' + waveName(state.wave);
+  plate(ctx, { x: 426, y: 68, w: 268, h: 31 }, '#0e1b2cde', '#496580');
+  label(ctx, caption, 560, 88, p.cyan, 'center', 13);
 }
 
-function paintGameOver(ctx, state) {
-  const { x, y, w, h } = FIELD;
-  ctx.fillStyle = '#080d1bd9';
-  ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-  const card = [[372, 108], [734, 108], [750, 124], [750, 356], [388, 356], [372, 340]];
-  fillPath(ctx, card, '#111c30');
-  strokePath(ctx, card, '#9c5571', 1.5, true);
-  ctx.fillStyle = ink.pink;
-  ctx.fillRect(372, 130, 3, 39);
-  ctx.fillRect(747, 286, 3, 39);
-  const center = x + w / 2;
-  text(ctx, 'GAME OVER', center, 161, { size: 38, color: '#ff9fba', align: 'center', weight: 900 });
-  rule(ctx, 407, 715, 175, '#4f3553');
-  text(ctx, 'FINAL SCORE', center, 202, { size: 13, color: UI.light, font: MONO, align: 'center', weight: 800 });
-  text(ctx, scoreText(state.score), center, 249, { size: 44, font: MONO, align: 'center', weight: 900 });
-  text(ctx, 'WAVE ' + String(state.wave).padStart(2, '0') + '  /  ' + state.kills + ' TAKEDOWNS', center, 274, {
-    size: 13, color: ink.ice, font: MONO, align: 'center',
-  });
-  text(ctx, state.lastHit || 'Hull depleted', center, 294, { size: 14, color: UI.light, align: 'center' });
-  paintButton(ctx, RESTART, 'RESTART  [ENTER]');
-}
-
-function paintBanner(ctx, state) {
-  const w = 252;
-  const x = FIELD.x + (FIELD.w - w) / 2;
-  const y = 76;
-  ctx.fillStyle = '#122239eb';
-  ctx.fillRect(x, y, w, 27);
-  strokePath(ctx, [[x, y + 26], [x, y], [x + w, y], [x + w, y + 26]], '#487690');
-  const message = 'WAVE ' + String(state.wave).padStart(2, '0') + '  /  ' + waveName(state.wave);
-  text(ctx, message, x + w / 2, y + 18, {
-    size: 13, font: MONO, color: state.wave % 4 === 0 ? '#ffb9ef' : ink.ice, align: 'center',
-  });
+function paintActionCallout(ctx, state) {
+  const action = state.action;
+  const hurt = state.lastHit && state.player.invulnerable > 59;
+  if (!hurt && (!action?.frames || !action.kind)) return;
+  const options = {
+    nova: [action?.count > 0 ? 'NOVA CLEAR  /  ' + action.count : 'NOVA BURST', p.cyan],
+    cut: ['PHASE CUT  ×' + (action?.count ?? 0), p.solar],
+    upgrade: ['WEAPON EVOLVED  /  ' + state.weapon, p.violet],
+    shield: ['SHIELD  /  ' + (action?.count ?? 0) + ' CELL' + (action?.count === 1 ? '' : 'S'), p.cyan],
+    graze: ['GRAZE  /  +' + (action?.count ?? 1), p.violet],
+    overdrive: ['GRAZE OVERDRIVE', p.solar],
+    secondary: ['SECONDARY FIRED', p.violet],
+  };
+  const [caption, color] = hurt ? ['SHIP LOST  /  ' + state.lastHit, '#ff9db0'] : options[action.kind] ?? ['', p.cyan];
+  if (!caption) return;
+  const width = action?.kind === 'nova' && !hurt ? 302 : 282;
+  const x = (WIDTH - width) / 2;
+  plate(ctx, { x, y: 393, w: width, h: 33 }, '#0b1327e8', color + 'bd');
+  display(ctx, caption, 560, 416, { size: action?.kind === 'nova' && !hurt ? 22 : 17, color, lean: 0, align: 'center' });
 }
 
 function paintPause(ctx) {
-  ctx.fillStyle = '#080d1bd9';
+  ctx.fillStyle = '#080c1cdb';
   ctx.fillRect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
-  text(ctx, 'PAUSED', 560, 235, { size: 41, align: 'center', weight: 900 });
-  text(ctx, 'P or Enter to resume', 560, 265, { size: 16, color: ink.ice, align: 'center' });
-}
-
-function paintImpact(ctx, state) {
-  const panel = [[425, 377], [687, 377], [696, 386], [696, 404], [425, 404]];
-  fillPath(ctx, panel, '#301e32');
-  strokePath(ctx, panel, '#bb638c', 1, true);
-  text(ctx, 'SHIP LOST  /  ' + state.lastHit, 560, 395, {
-    size: 12, font: MONO, color: '#ffbfd5', align: 'center',
-  });
+  display(ctx, 'PAUSED', 560, 244, { size: 51, color: p.white, align: 'center' });
+  label(ctx, 'P OR ENTER TO RESUME', 560, 280, p.cyan, 'center', 15);
 }
 
 export function createCabinet(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const backdrop = makeArenaBackdrop();
-  return function draw(state, { aim, best = 0, muted = false, paused = false } = {}) {
+  return function draw(state, { aim, best = 0, muted = false, paused = false, selected = 0, draftSelected = 0 } = {}) {
     ctx.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
-    const wash = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
-    wash.addColorStop(0, '#131d30');
-    wash.addColorStop(0.45, '#090e1a');
-    wash.addColorStop(1, '#101d2d');
-    ctx.fillStyle = wash;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    paintBrand(ctx);
-    paintHeader(ctx, state, best);
-    paintPhasePanel(ctx, state);
-    paintCombatPanel(ctx, state);
-    paintFooter(ctx, muted);
-    ctx.save();
-    ctx.translate(FIELD.x, FIELD.y);
-    ctx.beginPath();
-    ctx.rect(0, 0, FIELD.w, FIELD.h);
-    ctx.clip();
-    paintArena(ctx, backdrop, state, aim);
-    ctx.restore();
-    if (state.mode === 'title') paintTitle(ctx);
-    else if (state.mode === 'over') paintGameOver(ctx, state);
-    else if (paused) paintPause(ctx);
-    else {
-      if (state.banner > 0) paintBanner(ctx, state);
-      if (state.lastHit && state.player.invulnerable > 48) paintImpact(ctx, state);
+    if (state.mode === 'title') {
+      paintLoadoutSelect(ctx, selected);
+    } else if (state.mode === 'over') {
+      paintCombatReport(ctx, state, best);
+    } else {
+      const wash = ctx.createLinearGradient(0, 0, WIDTH, HEIGHT);
+      wash.addColorStop(0, '#151632');
+      wash.addColorStop(.45, '#0b1020');
+      wash.addColorStop(1, '#171926');
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      const boss = state.enemies.find((enemy) => enemy.type === 'warden');
+      paintScoreboard(ctx, state, best, boss);
+      paintPhaseDrive(ctx, state);
+      paintArmory(ctx, state);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(FIELD.x, FIELD.y, FIELD.w, FIELD.h);
+      ctx.clip();
+      ctx.translate(FIELD.x, FIELD.y);
+      ctx.scale(FIELD.w / ARENA_WIDTH, FIELD.h / ARENA_HEIGHT);
+      paintArena(ctx, backdrop, state, aim);
+      ctx.restore();
+      if (boss) paintBossHud(ctx, boss);
+      if (state.mode === 'draft') paintUpgradeDraft(ctx, state, draftSelected);
+      else if (paused) paintPause(ctx);
+      else {
+        if (!boss && state.banner > 0) paintWaveRibbon(ctx, state);
+        paintActionCallout(ctx, state);
+      }
+      paintArenaFrame(ctx, state);
     }
-    paintFrame(ctx);
+    paintControls(ctx, muted);
   };
 }
