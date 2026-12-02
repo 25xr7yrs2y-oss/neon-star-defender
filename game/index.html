@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An orbital arcade shooter. Shoot, phase through hostile fire, and charge your Nova.">
+  <meta name="theme-color" content="#0b1422">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <title>Neon Star Defender</title>
+</head>
+<body>
+  <main aria-label="Neon Star Defender">
+    <canvas id="flight-deck" width="1120" height="480" tabindex="0" aria-label="Neon Star Defender flight deck" aria-describedby="pilot-controls">
+      Neon Star Defender requires a browser that supports Canvas.
+    </canvas>
+    <p class="screen-reader" id="pilot-controls">
+      Enter launches or restarts. Move with WASD or the arrow keys. Aim with your mouse.
+      Fire with the left mouse button or Space. Dash with Shift or the right mouse button.
+      Dash through hostile bolts to charge the Nova. Press E at full charge to fire it.
+      P pauses and M toggles sound.
+    </p>
+    <p class="screen-reader" id="flight-status" aria-live="polite">Ready to launch.</p>
+  </main>
+  <script type="module" src="./flight-deck.js"></script>
+</body>
+</html>

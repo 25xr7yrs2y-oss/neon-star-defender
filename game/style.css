@@ -1,0 +1,48 @@
+:root {
+  color-scheme: dark;
+  background: #0b1422;
+  overflow: hidden;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at center, #192843, #090e1a 77%);
+}
+
+main {
+  position: relative;
+  width: min(100vw, calc(100dvh * 7 / 3), 1400px);
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0b1422;
+  touch-action: none;
+  outline: none;
+}
+
+canvas:focus-visible {
+  outline: 2px solid #86f9ff;
+  outline-offset: -2px;
+}
+
+.screen-reader {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
